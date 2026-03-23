@@ -130,6 +130,104 @@ Database.executeBatch(
 
 ---
 
+## Using the Tool in the Org UI
+
+The tool has no custom UI component — it is driven by standard Salesforce list views and Contact record pages, with Anonymous Apex used to trigger the batch jobs. The full end-to-end workflow is below.
+
+### Prerequisites
+
+Push source to the org and assign permission sets:
+
+```bash
+sf project deploy start
+```
+
+In Setup → **Permission Sets**, assign the right set to each user:
+
+| Who | Permission Set |
+|-----|---------------|
+| Business reviewers who approve or reject matches | `Prospect Merge Review` |
+| Admins who run the batch jobs | `Prospect Merge Admin` |
+
+---
+
+### Step 1 — Run the Match Batch
+
+Open the **Developer Console** (Setup → Developer Console → Debug → Open Execute Anonymous Window) and run:
+
+```apex
+Id jobId = ContactMergeBatch.runMatch();
+System.debug('Match batch job started: ' + jobId);
+```
+
+Alternatively, open `scripts/apex/runMatch.apex` in VS Code and use **SFDX: Execute Anonymous Apex with Editor Contents**.
+
+Monitor progress at **Setup → Apex Jobs**.
+
+---
+
+### Step 2 — Review Proposed Matches
+
+Create a **Contact List View** so reviewers can inspect and approve matches:
+
+**Suggested columns:**
+- Contact Name
+- `TDA_Contact_Type__c` (Type)
+- `MasterContact__c` (Proposed Client Match)
+- `MergeApproved__c` (Approved for Merge)
+
+**Filter:**
+- `TDA_Contact_Type__c` equals `Prospect`
+- `MasterContact__c` is not blank
+
+You can also query pending merges directly using `scripts/soql/pendingMerges.soql` in the Developer Console Query Editor or VS Code.
+
+Reviewers open individual Contact records and **uncheck `MergeApproved__c`** on any row they disagree with. The `Prospect_Merge_Rule` validation rule prevents anyone from setting `MergeApproved__c = true` unless a Master Contact is already linked.
+
+---
+
+### Step 3 — Run the Merge Batch
+
+Once review is complete, an admin runs:
+
+```apex
+Id jobId = ContactMergeBatch.runMerge();
+System.debug('Merge batch job started: ' + jobId);
+```
+
+Or use `scripts/apex/runMerge.apex` from VS Code. This picks up only Prospects where `MergeApproved__c = true` and `MasterContact__c` is populated. Each Prospect is merged into its Client — the Prospect record is deleted and its related records (Activities, Cases, etc.) are re-parented to the Client.
+
+---
+
+### Adding Fields to the Contact Page Layout
+
+The fields are included in the deployed page layout. If they are not visible after deployment, add them manually in Setup → **Object Manager → Contact → Page Layouts → Contact Layout**:
+
+- `TDA_Contact_Type__c`
+- `TDA_ODS_Client_ID__c`
+- `MasterContact__c`
+- `MergeApproved__c`
+
+---
+
+### End-to-End Flow
+
+```
+Admin runs runMatch.apex
+        ↓
+Prospects get MasterContact__c populated and MergeApproved__c = true
+        ↓
+Reviewers open Contact list view — uncheck MergeApproved__c on bad matches
+        ↓
+Admin runs runMerge.apex
+        ↓
+Approved Prospects merged into Clients — Prospect records deleted
+```
+
+> **Note:** There is currently no in-org button or Flow to trigger the batch jobs. An admin must use the Developer Console or VS Code to run the Anonymous Apex scripts above.
+
+---
+
 ## Deployment Order
 
 Deploy in this order to avoid dependency errors:
