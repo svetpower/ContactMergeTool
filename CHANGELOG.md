@@ -8,6 +8,22 @@ All notable changes to this project are documented here.
 
 ---
 
+## [2026-03-23] — Org UI Usage Guide
+
+### Added — "Using the Tool in the Org UI" section in README
+
+Added a step-by-step guide explaining how to operate the Contact Merge Tool through the Salesforce org UI without requiring direct code access. Covers:
+
+- Deploying source and assigning `Prospect Merge Review` / `Prospect Merge Admin` permission sets
+- Running the Match batch via Developer Console or VS Code Anonymous Apex
+- Setting up a Contact List View with merge-specific columns and filters for reviewer workflows
+- Unchecking `MergeApproved__c` to veto individual matches before merge
+- Running the Merge batch once review is complete
+- Adding custom fields to the Contact page layout manually if needed
+- End-to-end flow summary diagram
+
+---
+
 ## [2026-03-23] — Code Review Fixes
 
 ### Fixed — Governor Limit Risk (`ContactMergeBatch`)
