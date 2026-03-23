@@ -1,132 +1,140 @@
 @isTest
 public class ContactMergeUtility_Test {
-    
-    @testsetup
+
+    /**
+     * Test data convention: the Contact.Title field stores the expected TDA_ODS_Client_ID__c
+     * of the Client the Prospect should be matched to. A blank Title means no match is expected.
+     * This avoids adding a test-only field to the schema while keeping expectations co-located
+     * with the data in TestContacts.txt.
+     **/
+    @testSetup
     public static void setup() {
-       // Create some contacts with duplicates for our scenarios
-       // Test data 
-       List<Account> testAccounts = Test.loadData(Account.sobjectType,'TestAccounts');
-       List<Contact> testContacts = Test.loadData(Contact.sobjectType,'TestContacts');
-        
+        Test.loadData(Account.sObjectType, 'TestAccounts');
+        Test.loadData(Contact.sObjectType, 'TestContacts');
     }
-    public static testmethod void testMatching() {
-        final List<Contact> prospects = [SELECT Id, Name, TDA_Contact_Type__c, Email, Phone, Title, TDA_ODS_Client_ID__c 
-                                         From Contact 
-                                         Where TDA_Contact_Type__c = 'Prospect' 
+
+    public static testMethod void testMatching() {
+        final List<Contact> prospects = [SELECT Id, Name, TDA_Contact_Type__c, Email, Phone,
+                                                Title, TDA_ODS_Client_ID__c
+                                         FROM Contact
+                                         WHERE TDA_Contact_Type__c = 'Prospect'
                                          LIMIT 1000];
+
         Test.startTest();
-
-        ContactMergeUtility merger = new ContactMergeUtility(prospects,'Client');
+        ContactMergeUtility merger = new ContactMergeUtility(prospects, 'Client');
         merger.match();
-        final Map<Contact,Contact> matchResults = merger.matchResults;
-
         Test.stopTest();
 
-        for(Contact current : prospects) {
-            System.debug('Candidate: ' + current);
-            final Contact match = matchResults.get(current);
-            final String expectedKey = current.title;
- 
-        
-            Contact currentMatch = (match == null) ? null  : [Select Id, Name, TDA_ODS_Client_ID__c, TDA_Contact_Type__c 
-                                                              From Contact 
-                                                              Where Id = :match.Id];
+        final Map<Contact,Contact> matchResults = merger.matchResults;
 
-            final String matchKey = currentMatch == null ? null : currentMatch.TDA_ODS_Client_ID__c;
-            
-            if (String.isNotBlank(expectedKey)) {
-                System.AssertEquals(expectedKey, matchKey,'Expected match not found!');
+        for (Contact current : prospects) {
+            final Contact match = matchResults.get(current);
+            final String expectedClientId = current.Title;
+
+            Contact currentMatch = (match == null)
+                ? null
+                : [SELECT Id, TDA_ODS_Client_ID__c, TDA_Contact_Type__c
+                   FROM Contact
+                   WHERE Id = :match.Id];
+
+            final String actualClientId = currentMatch == null ? null : currentMatch.TDA_ODS_Client_ID__c;
+
+            if (String.isNotBlank(expectedClientId)) {
+                System.assertEquals(expectedClientId, actualClientId,
+                    'Expected a match for Prospect: ' + current.Name);
             } else {
-                System.AssertEquals(null,matchKey,'Did not expect match!');
+                System.assertEquals(null, actualClientId,
+                    'Did not expect a match for Prospect: ' + current.Name);
             }
         }
-
     }
 
-    private static testmethod void testSaveMatches() {
-        final List<Contact> prospects = [SELECT Id, Name, TDA_Contact_Type__c, Email, Phone, Title, TDA_ODS_Client_ID__c 
-                                         FROM Contact 
-                                         WHERE TDA_Contact_Type__c = 'Prospect' 
+    private static testMethod void testSaveMatches() {
+        final List<Contact> prospects = [SELECT Id, Name, TDA_Contact_Type__c, Email, Phone,
+                                                Title, TDA_ODS_Client_ID__c
+                                         FROM Contact
+                                         WHERE TDA_Contact_Type__c = 'Prospect'
                                          LIMIT 1000];
         final Set<Id> prospectIds = new Map<Id,Contact>(prospects).keySet();
 
-        ContactMergeUtility merger = new ContactMergeUtility(prospects,'Client');
+        ContactMergeUtility merger = new ContactMergeUtility(prospects, 'Client');
         merger.match();
 
-        final Map<Contact,Contact> matchResults = merger.matchResults;
-
         Test.startTest();
-
-        for(Database.SaveResult currentResult : merger.saveMatches(merger.matchResults)) {
-            final String errorMsg = currentResult.getErrors().isEmpty() ? 'Unknown failure' : currentResult.getErrors()[0].getMessage();
-            System.Assert(currentResult.isSuccess(),errorMsg);
+        for (Database.SaveResult currentResult : merger.saveMatches(merger.matchResults)) {
+            final String errorMsg = currentResult.getErrors().isEmpty()
+                ? 'Unknown failure'
+                : currentResult.getErrors()[0].getMessage();
+            System.assert(currentResult.isSuccess(), errorMsg);
         }
-
         Test.stopTest();
 
- 
-        for (Contact current : [Select Id, Name, Title, MasterContact__c
-                                        , MasterContact__r.TDA_ODS_Client_Id__c, MergeApproved__c
-                                FROM Contact 
-                                WHERE Id IN :prospectIds]) {
-            final String expectedMatchId = String.IsBlank(current.Title) ? null : current.Title;
-            final String actualMatchId = current.MasterContact__c == null ? null : current.MasterContact__r.TDA_ODS_Client_Id__c;
-            System.AssertEquals(expectedMatchId,actualMatchId,'Unexpected match');
-            System.AssertEquals(!String.isBlank(expectedMatchId)
-                                ,current.MergeApproved__c,'MergeApproved flag set incorrectly');
-        }
+        for (Contact current : [SELECT Id, Name, Title, MasterContact__c,
+                                        MasterContact__r.TDA_ODS_Client_ID__c, MergeApproved__c
+                                 FROM Contact
+                                 WHERE Id IN :prospectIds]) {
+            final String expectedClientId = String.isBlank(current.Title) ? null : current.Title;
+            final String actualClientId = current.MasterContact__c == null
+                ? null
+                : current.MasterContact__r.TDA_ODS_Client_ID__c;
 
+            System.assertEquals(expectedClientId, actualClientId,
+                'Unexpected MasterContact for Prospect: ' + current.Name);
+            System.assertEquals(!String.isBlank(expectedClientId), current.MergeApproved__c,
+                'MergeApproved flag set incorrectly for Prospect: ' + current.Name);
+        }
     }
 
-    private static testmethod void testMergeDuplicates() {
-        final List<Contact> prospects = [SELECT Id, Name, TDA_Contact_Type__c, Email, Phone, Title, TDA_ODS_Client_ID__c 
-                                         FROM Contact 
-                                         WHERE TDA_Contact_Type__c = 'Prospect' 
+    private static testMethod void testMergeDuplicates() {
+        final List<Contact> prospects = [SELECT Id, Name, TDA_Contact_Type__c, Email, Phone,
+                                                Title, TDA_ODS_Client_ID__c
+                                         FROM Contact
+                                         WHERE TDA_Contact_Type__c = 'Prospect'
                                          LIMIT 1000];
 
-        final List<Contact> expectedMerges = [SELECT Id, TDA_Contact_Type__c, Title
-                                               FROM Contact
-                                               WHERE TDA_Contact_Type__c = 'Prospect'
-                                                 and Title != null];                                
- 
-        ContactMergeUtility merger = new ContactMergeUtility(prospects,'Client');
+        // Prospects with a non-blank Title are expected to be merged (see test data convention above)
+        final Integer expectedMergeCount = [SELECT COUNT() FROM Contact
+                                             WHERE TDA_Contact_Type__c = 'Prospect'
+                                               AND Title != null AND Title != ''];
+
+        ContactMergeUtility merger = new ContactMergeUtility(prospects, 'Client');
         merger.match();
 
-        final Map<Contact,Contact> matchResults = merger.matchResults;
-
- 
-        for(Database.SaveResult currentResult : merger.saveMatches(merger.matchResults)) {
-            final String errorMsg = currentResult.getErrors().isEmpty() ? 'Unknown failure' : currentResult.getErrors()[0].getMessage();
-            System.Assert(currentResult.isSuccess(),errorMsg);
+        for (Database.SaveResult currentResult : merger.saveMatches(merger.matchResults)) {
+            final String errorMsg = currentResult.getErrors().isEmpty()
+                ? 'Unknown failure'
+                : currentResult.getErrors()[0].getMessage();
+            System.assert(currentResult.isSuccess(), errorMsg);
         }
 
         Test.startTest();
 
-        final List<Contact> duplicates = [SELECT Id, Name
-                                            , TDA_Contact_Type__c, Email, Phone, Title
-                                            , TDA_ODS_Client_ID__c, MergeApproved__c, MasterContact__c
-                                          FROM Contact 
-                                          WHERE TDA_Contact_Type__c = 'Prospect' 
-                                            and MergeApproved__c=true
-                                            and MasterContact__c != null 
-                                         LIMIT 1000];
-
-        final List<Database.MergeResult> results = merger.processMerges(duplicates,'Prospect');
-
-        Test.stopTest();
-
-        for (Database.MergeResult current : results ) {
-             final String errorMessage = current.isSuccess() || current.getErrors().isEmpty() ? 'No error' : current.getErrors()[0].getMessage();
-             System.Assert(current.isSuccess(),'Error:' + errorMessage);
-        }
-
-        final List<Contact> afterMerge = [SELECT Id, MergeApproved__c, Title, isDeleted 
+        final List<Contact> duplicates = [SELECT Id, Name, TDA_Contact_Type__c, Email, Phone,
+                                                 Title, TDA_ODS_Client_ID__c,
+                                                 MergeApproved__c, MasterContact__c
                                           FROM Contact
-                                          WHERE isDeleted=true
-                                          ALL ROWS];
+                                          WHERE TDA_Contact_Type__c = 'Prospect'
+                                            AND MergeApproved__c = true
+                                            AND MasterContact__c != null
+                                          LIMIT 1000];
 
-        System.AssertEquals(expectedMerges.size(),afterMerge.size(),'Actual merge count wrong');
- 
+        final List<Database.MergeResult> results = merger.processMerges(duplicates, 'Prospect');
+
+        Test.stopTest();
+
+        for (Database.MergeResult current : results) {
+            final String errorMessage = current.isSuccess() || current.getErrors().isEmpty()
+                ? 'No error'
+                : current.getErrors()[0].getMessage();
+            System.assert(current.isSuccess(), 'Merge failed: ' + errorMessage);
+        }
+
+        // Merged Prospects are soft-deleted; verify the exact expected count was removed
+        final Integer deletedCount = [SELECT COUNT() FROM Contact
+                                       WHERE TDA_Contact_Type__c = 'Prospect'
+                                         AND isDeleted = true
+                                       ALL ROWS];
+        System.assertEquals(expectedMergeCount, deletedCount,
+            'Actual number of merged (deleted) Prospects does not match expected count');
     }
-    
 }

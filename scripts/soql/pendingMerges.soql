@@ -1,0 +1,8 @@
+// Prospect contacts awaiting review before merge.
+// Uncheck MergeApproved__c on any row you do not want merged, then run runMerge.apex.
+SELECT Id, Name, TDA_Contact_Type__c, MergeApproved__c,
+       MasterContact__c, MasterContact__r.Name, MasterContact__r.TDA_ODS_Client_ID__c
+FROM Contact
+WHERE TDA_Contact_Type__c = 'Prospect'
+  AND MasterContact__c != null
+ORDER BY Name;
